@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>8대8 축구 전술판 (8v8 Soccer Tactics Board)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        /* 축구장 잔디 패턴 및 스타일 */
+        .pitch-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 10;
+            background: repeating-linear-gradient(
+                90deg,
+                #15803d 0%,
+                #15803d 10%,
+                #166534 10%,
+                #166534 20%
+            );
+            border: 4px solid #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+            touch-action: none;
+        }
+        @media (max-width: 768px) {
+            .pitch-container {
+                aspect-ratio: 10 / 14;
+                background: repeating-linear-gradient(
+                    0deg,
+                    #15803d 0%,
+                    #15803d 10%,
+                    #166534 10%,
+                    #166534 20%
+                );
+            }
+        }
+        .player-token {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            cursor: grab;
+            transition: transform 0.05s ease, box-shadow 0.2s ease;
+            z-index: 20;
+            touch-action: none;
+        }
+        .player-token:active {
+            cursor: grabbing;
+            transform: translate(-50%, -50%) scale(1.15);
+            z-index: 30;
+        }
+        .ball-token {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            cursor: grab;
+            z-index: 25;
+            touch-action: none;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6));
+        }
+        .ball-token:active {
+            cursor: grabbing;
+            transform: translate(-50%, -50%) scale(1.2);
+        }
+        #drawingCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+        }
+        #drawingCanvas.active-draw {
+            pointer-events: auto;
+            cursor: crosshair;
+        }
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 sticky top-0 z-40 shadow-md">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center text-white shadow-lg">
+                    <i class="fa-solid fa-futbol text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-white leading-tight">8v8 축구 전술판</h1>
+                    <p class="text-xs text-slate-400">드래그로 선수 이동 · 더블클릭으로 이름 수정</p>
+                </div>
+            </div>
+
+            <!-- 주요 액션 버튼 -->
+            <div class="flex items-center gap-2">
+                <button onclick="resetAll()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span>초기화</span>
+                </button>
+                <button onclick="saveAsImage()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium rounded-lg shadow transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-camera"></i>
+                    <span>이미지 저장</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 flex flex-col lg:flex-row gap-4">
+        
+        <!-- 좌측/상단 컨트롤 패널 -->
+        <aside class="w-full lg:w-80 flex flex-col gap-3 shrink-0">
+            
+            <!-- 모드 및 그리기 도구 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-lg">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-1.5">
+                    <i class="fa-solid fa-pen-ruler text-emerald-400"></i> 도구 선택
+                </h2>
+                <div class="grid grid-cols-4 gap-1.5 mb-3">
+                    <button id="tool-move" onclick="setTool('move')" class="tool-btn active bg-emerald-600 text-white py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-hand-pointer text-sm"></i>
+                        <span>이동</span>
+                    </button>
+                    <button id="tool-pen" onclick="setTool('pen')" class="tool-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-pen text-sm"></i>
+                        <span>자유선</span>
+                    </button>
+                    <button id="tool-arrow" onclick="setTool('arrow')" class="tool-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-arrow-right-long text-sm"></i>
+                        <span>화살표</span>
+                    </button>
+                    <button id="tool-dashed" onclick="setTool('dashed')" class="tool-btn bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-ellipsis text-sm"></i>
+                        <span>패스선</span>
+                    </button>
+                </div>
+
+                <!-- 선 색상 및 지우기 -->
+                <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="setPenColor('#ffffff')" class="color-btn w-6 h-6 rounded-full bg-white border-2 border-emerald-400 scale-110 transition" data-color="#ffffff"></button>
+                        <button onclick="setPenColor('#facc15')" class="color-btn w-6 h-6 rounded-full bg-yellow-400 border-2 border-transparent transition" data-color="#facc15"></button>
+                        <button onclick="setPenColor('#f87171')" class="color-btn w-6 h-6 rounded-full bg-red-400 border-2 border-transparent transition" data-color="#f87171"></button>
+                        <button onclick="setPenColor('#38bdf8')" class="color-btn w-6 h-6 rounded-full bg-sky-400 border-2 border-transparent transition" data-color="#38bdf8"></button>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        <button onclick="undoDraw()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition" title="실행 취소">
+                            <i class="fa-solid fa-undo"></i>
+                        </button>
+                        <button onclick="clearCanvas()" class="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/50 rounded text-xs transition">
+                            선 지우기
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8대8 포메이션 프리셋 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-lg">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-1.5">
+                    <i class="fa-solid fa-chess-board text-emerald-400"></i> 8v8 포메이션 프리셋 (GK 포함)
+                </h2>
+                
+                <!-- 홈팀 (빨강) -->
+                <div class="mb-3">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-semibold text-rose-400 flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> 홈팀 (RED)
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button onclick="applyFormation('home', '3-3-1')" class="px-2 py-1.5 bg-slate-800 hover:bg-rose-950/50 hover:border-rose-500/50 border border-slate-700 rounded text-xs font-medium transition">3-3-1</button>
+                        <button onclick="applyFormation('home', '2-3-2')" class="px-2 py-1.5 bg-slate-800 hover:bg-rose-950/50 hover:border-rose-500/50 border border-slate-700 rounded text-xs font-medium transition">2-3-2</button>
+                        <button onclick="applyFormation('home', '3-2-2')" class="px-2 py-1.5 bg-slate-800 hover:bg-rose-950/50 hover:border-rose-500/50 border border-slate-700 rounded text-xs font-medium transition">3-2-2</button>
+                        <button onclick="applyFormation('home', '2-4-1')" class="px-2 py-1.5 bg-slate-800 hover:bg-rose-950/50 hover:border-rose-500/50 border border-slate-700 rounded text-xs font-medium transition">2-4-1</button>
+                        <button onclick="applyFormation('home', '3-1-3')" class="px-2 py-1.5 bg-slate-800 hover:bg-rose-950/50 hover:border-rose-500/50 border border-slate-700 rounded text-xs font-medium transition">3-1-3</button>
+                        <button onclick="applyFormation('home', '1-3-3')" class="px-2 py-1.5 bg-slate-800 hover:bg-rose-950/50 hover:border-rose-500/50 border border-slate-700 rounded text-xs font-medium transition">1-3-3</button>
+                    </div>
+                </div>
+
+                <!-- 원정팀 (파랑) -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-semibold text-sky-400 flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span> 원정팀 (BLUE)
+                        </span>
+                        <label class="inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggleAway" checked onchange="toggleAwayTeam()" class="sr-only peer">
+                            <div class="w-7 h-4 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all relative peer-checked:bg-sky-600"></div>
+                            <span class="ml-1.5 text-[11px] text-slate-400">표시</span>
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5" id="awayFormations">
+                        <button onclick="applyFormation('away', '3-3-1')" class="px-2 py-1.5 bg-slate-800 hover:bg-sky-950/50 hover:border-sky-500/50 border border-slate-700 rounded text-xs font-medium transition">3-3-1</button>
+                        <button onclick="applyFormation('away', '2-3-2')" class="px-2 py-1.5 bg-slate-800 hover:bg-sky-950/50 hover:border-sky-500/50 border border-slate-700 rounded text-xs font-medium transition">2-3-2</button>
+                        <button onclick="applyFormation('away', '3-2-2')" class="px-2 py-1.5 bg-slate-800 hover:bg-sky-950/50 hover:border-sky-500/50 border border-slate-700 rounded text-xs font-medium transition">3-2-2</button>
+                        <button onclick="applyFormation('away', '2-4-1')" class="px-2 py-1.5 bg-slate-800 hover:bg-sky-950/50 hover:border-sky-500/50 border border-slate-700 rounded text-xs font-medium transition">2-4-1</button>
+                        <button onclick="applyFormation('away', '3-1-3')" class="px-2 py-1.5 bg-slate-800 hover:bg-sky-950/50 hover:border-sky-500/50 border border-slate-700 rounded text-xs font-medium transition">3-1-3</button>
+                        <button onclick="applyFormation('away', '1-3-3')" class="px-2 py-1.5 bg-slate-800 hover:bg-sky-950/50 hover:border-sky-500/50 border border-slate-700 rounded text-xs font-medium transition">1-3-3</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 경기장 옵션 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-lg">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1.5">
+                    <i class="fa-solid fa-sliders text-emerald-400"></i> 표시 옵션
+                </h2>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="toggleNames()" id="btnToggleNames" class="flex-1 py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs text-slate-200 transition">
+                        <i class="fa-solid fa-tag mr-1 text-emerald-400"></i>이름 숨기기
+                    </button>
+                    <button onclick="centerBall()" class="flex-1 py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs text-slate-200 transition">
+                        <i class="fa-solid fa-futbol mr-1 text-amber-400"></i>공 중앙으로
+                    </button>
+                </div>
+            </div>
+
+        </aside>
+
+        <!-- 우측/하단 축구장 보드 영역 -->
+        <section class="flex-1 flex flex-col items-center justify-center">
+            <div id="pitchWrapper" class="w-full max-w-4xl">
+                <div id="pitch" class="pitch-container">
+                    <!-- 축구장 라인 SVG (반응형 가로/세로 대응) -->
+                    <svg id="pitchLines" class="w-full h-full pointer-events-none" preserveAspectRatio="none"></svg>
+                    
+                    <!-- 전술 드로잉 캔버스 -->
+                    <canvas id="drawingCanvas"></canvas>
+
+                    <!-- 선수 및 공 요소들이 동적으로 생성되는 컨테이너 -->
+                    <div id="entitiesLayer" class="absolute inset-0"></div>
+                </div>
+            </div>
+            
+            <!-- 하단 팁 바 -->
+            <div class="w-full max-w-4xl mt-2.5 flex flex-wrap items-center justify-between text-xs text-slate-400 px-1 gap-2">
+                <span><i class="fa-solid fa-circle-info text-emerald-500 mr-1"></i>선수를 <strong>더블클릭(또는 길게 터치)</strong>하면 등번호와 이름을 변경할 수 있습니다.</span>
+                <span id="statusIndicator" class="text-emerald-400 font-medium">현재 모드: 선수 이동</span>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 선수 정보 수정 모달 -->
+    <div id="editModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xs w-full p-5 shadow-2xl transform transition-all">
+            <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
+                <i class="fa-solid fa-user-pen text-emerald-400"></i> 선수 정보 수정
+            </h3>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">등번호 (또는 포지션)</label>
+                    <input type="text" id="editNumber" maxlength="3" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">선수 이름</label>
+                    <input type="text" id="editName" maxlength="8" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+            </div>
+            <div class="flex gap-2 mt-5">
+                <button onclick="closeEditModal()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition">취소</button>
+                <button onclick="savePlayerEdit()" class="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition">저장</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 알림 토스트 메시지 -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-800 text-white border border-slate-700 px-4 py-2.5 rounded-full shadow-xl text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-300 z-50 flex items-center gap-2">
+        <i class="fa-solid fa-check-circle text-emerald-400"></i>
+        <span id="toastMsg">알림 메시지</span>
+    </div>
+
+    <script>
+        // --- 상태 변수 및 데이터 ---
+        const pitch = document.getElementById('pitch');
+        const entitiesLayer = document.getElementById('entitiesLayer');
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let currentTool = 'move'; // 'move', 'pen', 'arrow', 'dashed'
+        let penColor = '#ffffff';
+        let showNames = true;
+        let showAway = true;
+        let isPortrait = window.innerWidth <= 768;
+
+        // 드로잉 기록 (실행 취소용)
+        let drawHistory = [];
+        let isDrawing = false;
+        let startX = 0, startY = 0;
+        let currentPath = [];
+
+        // 현재 수정 중인 선수 ID
+        let editingPlayerId = null;
+
+        // 8대8 포메이션 좌표 데이터 (가로 기준 퍼센트: x는 0~100 좌->우, y는 0~100 상->하)
+        // 홈팀은 왼쪽 진영(x: 6 ~ 46), 원정팀은 오른쪽 진영(x: 94 ~ 54)
+        const formations = {
+            '3-3-1': [
+                { role: 'GK', x: 6, y: 50 },
+                { role: 'LB', x: 20, y: 20 }, { role: 'CB', x: 18, y: 50 }, { role: 'RB', x: 20, y: 80 },
+                { role: 'LM', x: 33, y: 20 }, { role: 'CM', x: 32, y: 50 }, { role: 'RM', x: 33, y: 80 },
+                { role: 'ST', x: 45, y: 50 }
+            ],
+            '2-3-2': [
+                { role: 'GK', x: 6, y: 50 },
+                { role: 'LCB', x: 19, y: 30 }, { role: 'RCB', x: 19, y: 70 },
+                { role: 'LM', x: 32, y: 18 }, { role: 'CM', x: 31, y: 50 }, { role: 'RM', x: 32, y: 82 },
+                { role: 'LS', x: 44, y: 33 }, { role: 'RS', x: 44, y: 67 }
+            ],
+            '3-2-2': [
+                { role: 'GK', x: 6, y: 50 },
+                { role: 'LB', x: 20, y: 20 }, { role: 'CB', x: 18, y: 50 }, { role: 'RB', x: 20, y: 80 },
+                { role: 'LCM', x: 32, y: 33 }, { role: 'RCM', x: 32, y: 67 },
+                { role: 'LS', x: 44, y: 30 }, { role: 'RS', x: 44, y: 70 }
+            ],
+            '2-4-1': [
+                { role: 'GK', x: 6, y: 50 },
+                { role: 'LCB', x: 19, y: 32 }, { role: 'RCB', x: 19, y: 68 },
+                { role: 'LM', x: 32, y: 14 }, { role: 'LCM', x: 31, y: 38 }, { role: 'RCM', x: 31, y: 62 }, { role: 'RM', x: 32, y: 86 },
+                { role: 'ST', x: 45, y: 50 }
+            ],
+            '3-1-3': [
+                { role: 'GK', x: 6, y: 50 },
+                { role: 'LB', x: 19, y: 22 }, { role: 'CB', x: 17, y: 50 }, { role: 'RB', x: 19, y: 78 },
+                { role: 'CDM', x: 30, y: 50 },
+                { role: 'LW', x: 43, y: 20 }, { role: 'ST', x: 45, y: 50 }, { role: 'RW', x: 43, y: 80 }
+            ],
+            '1-3-3': [
+                { role: 'GK', x: 6, y: 50 },
+                { role: 'CB', x: 18, y: 50 },
+                { role: 'LM', x: 30, y: 20 }, { role: 'CM', x: 29, y: 50 }, { role: 'RM', x: 30, y: 80 },
+                { role: 'LW', x: 43, y: 20 }, { role: 'ST', x: 45, y: 50 }, { role: 'RW', x: 43, y: 80 }
+            ]
+        };
+
+        // 선수 및 공 상태 객체
+        let players = [];
+        let ball = { x: 50, y: 50 };
+
+        // 초기 선수 데이터 생성 (홈 8명, 원정 8명)
+        function initPlayersData() {
+            players = [];
+            const homePreset = formations['3-3-1'];
+            const awayPreset = formations['3-3-1'];
+
+            homePreset.forEach((pos, idx) => {
+                players.push({
+                    id: `home-${idx}`,
+                    team: 'home',
+                    number: idx === 0 ? 'GK' : `${idx + 1}`,
+                    name: pos.role,
+                    x: pos.x,
+                    y: pos.y
+                });
+            });
+
+            awayPreset.forEach((pos, idx) => {
+                players.push({
+                    id: `away-${idx}`,
+                    team: 'away',
+                    number: idx === 0 ? 'GK' : `${idx + 1}`,
+                    name: pos.role,
+                    x: 100 - pos.x,
+                    y: 100 - pos.y
+                });
+            });
+        }
+
+        // 화면 방향에 따른 좌표 변환 (모바일 세로 모드 대응)
+        function toScreenCoords(x, y) {
+            if (!isPortrait) return { left: x, top: y };
+            // 가로(100x100)를 세로로 회전 매핑: 홈팀이 아래쪽, 원정팀이 위쪽
+            return {
+                left: y,
+                top: 100 - x
+            };
+        }
+
+        function fromScreenCoords(left, top) {
+            if (!isPortrait) return { x: left, y: top };
+            return {
+                x: 100 - top,
+                y: left
+            };
+        }
+
+        // 축구장 라인 그리기 (SVG)
+        function renderPitchLines() {
+            const svg = document.getElementById('pitchLines');
+            isPortrait = window.innerWidth <= 768;
+
+            if (!isPortrait) {
+                // 가로형 경기장 (8v8 규격 비율 반영)
+                svg.setAttribute('viewBox', '0 0 1000 625');
+                svg.innerHTML = `
+                    <!-- 외곽선 -->
+                    <rect x="20" y="20" width="960" height="585" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <!-- 하프라인 & 센터서클 -->
+                    <line x1="500" y1="20" x2="500" y2="605" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="500" cy="312.5" r="75" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="500" cy="312.5" r="5" fill="rgba(255,255,255,0.9)"/>
+                    <!-- 좌측 페널티 박스 & 골대 -->
+                    <rect x="20" y="152.5" width="140" height="320" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="20" y="232.5" width="50" height="160" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="115" cy="312.5" r="4" fill="rgba(255,255,255,0.9)"/>
+                    <path d="M 160 252.5 A 70 70 0 0 1 160 372.5" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="6" y="262.5" width="14" height="100" fill="rgba(255,255,255,0.3)" stroke="#ffffff" stroke-width="3"/>
+                    <!-- 우측 페널티 박스 & 골대 -->
+                    <rect x="840" y="152.5" width="140" height="320" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="930" y="232.5" width="50" height="160" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="885" cy="312.5" r="4" fill="rgba(255,255,255,0.9)"/>
+                    <path d="M 840 252.5 A 70 70 0 0 0 840 372.5" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="980" y="262.5" width="14" height="100" fill="rgba(255,255,255,0.3)" stroke="#ffffff" stroke-width="3"/>
+                    <!-- 코너 아크 -->
+                    <path d="M 20 40 A 20 20 0 0 0 40 20" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <path d="M 960 20 A 20 20 0 0 0 980 40" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <path d="M 20 585 A 20 20 0 0 1 40 605" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <path d="M 960 605 A 20 20 0 0 1 980 585" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                `;
+            } else {
+                // 모바일 세로형 경기장
+                svg.setAttribute('viewBox', '0 0 625 875');
+                svg.innerHTML = `
+                    <rect x="20" y="20" width="585" height="835" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <line x1="20" y1="437.5" x2="605" y2="437.5" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="312.5" cy="437.5" r="70" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="312.5" cy="437.5" r="5" fill="rgba(255,255,255,0.9)"/>
+                    <!-- 상단 페널티 박스 (원정) -->
+                    <rect x="152.5" y="20" width="320" height="125" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="232.5" y="20" width="160" height="45" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="312.5" cy="105" r="4" fill="rgba(255,255,255,0.9)"/>
+                    <path d="M 252.5 145 A 65 65 0 0 0 372.5 145" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="262.5" y="6" width="100" height="14" fill="rgba(255,255,255,0.3)" stroke="#ffffff" stroke-width="3"/>
+                    <!-- 하단 페널티 박스 (홈) -->
+                    <rect x="152.5" y="730" width="320" height="125" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="232.5" y="810" width="160" height="45" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <circle cx="312.5" cy="770" r="4" fill="rgba(255,255,255,0.9)"/>
+                    <path d="M 252.5 730 A 65 65 0 0 1 372.5 730" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4"/>
+                    <rect x="262.5" y="855" width="100" height="14" fill="rgba(255,255,255,0.3)" stroke="#ffffff" stroke-width="3"/>
+                `;
+            }
+        }
+
+        // 선수 및 공 렌더링
+        function renderEntities() {
+            entitiesLayer.innerHTML = '';
+
+            // 선수 토큰 생성
+            players.forEach(p => {
+                if (p.team === 'away' && !showAway) return;
+
+                const pos = toScreenCoords(p.x, p.y);
+                const el = document.createElement('div');
+                el.className = 'player-token flex flex-col items-center';
+                el.style.left = `${pos.left}%`;
+                el.style.top = `${pos.top}%`;
+                el.dataset.id = p.id;
+
+                const isGK = p.number === 'GK' || p.name === 'GK';
+                let bgClass = '';
+                if (p.team === 'home') {
+                    bgClass = isGK ? 'bg-amber-500 border-amber-200 text-slate-950' : 'bg-rose-600 border-white text-white';
+                } else {
+                    bgClass = isGK ? 'bg-emerald-400 border-emerald-100 text-slate-950' : 'bg-sky-600 border-white text-white';
+                }
+
+                el.innerHTML = `
+                    <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-full ${bgClass} border-2 shadow-lg flex items-center justify-center font-extrabold text-xs sm:text-sm tracking-tighter">
+                        ${p.number}
+                    </div>
+                    <span class="name-label mt-0.5 px-1.5 py-0.2 bg-slate-950/80 text-white text-[10px] sm:text-xs font-medium rounded shadow whitespace-nowrap ${showNames ? '' : 'hidden'}">
+                        ${p.name}
+                    </span>
+                `;
+
+                // 드래그 이벤트 연결
+                attachDragEvents(el, (newLeft, newTop) => {
+                    const logical = fromScreenCoords(newLeft, newTop);
+                    p.x = logical.x;
+                    p.y = logical.y;
+                });
+
+                // 더블클릭 수정 모달
+                el.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    openEditModal(p);
+                });
+
+                // 모바일 길게 누르기(롱프레스) 수정 지원
+                let pressTimer;
+                el.addEventListener('touchstart', () => {
+                    pressTimer = setTimeout(() => openEditModal(p), 600);
+                }, { passive: true });
+                el.addEventListener('touchend', () => clearTimeout(pressTimer));
+                el.addEventListener('touchmove', () => clearTimeout(pressTimer));
+
+                entitiesLayer.appendChild(el);
+            });
+
+            // 축구공 토큰 생성
+            const ballPos = toScreenCoords(ball.x, ball.y);
+            const ballEl = document.createElement('div');
+            ballEl.className = 'ball-token w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center';
+            ballEl.style.left = `${ballPos.left}%`;
+            ballEl.style.top = `${ballPos.top}%`;
+            ballEl.innerHTML = `
+                <div class="w-full h-full rounded-full bg-white border-2 border-slate-900 flex items-center justify-center shadow-md">
+                    <i class="fa-solid fa-futbol text-slate-900 text-sm sm:text-base"></i>
+                </div>
+            `;
+            attachDragEvents(ballEl, (newLeft, newTop) => {
+                const logical = fromScreenCoords(newLeft, newTop);
+                ball.x = logical.x;
+                ball.y = logical.y;
+            });
+            entitiesLayer.appendChild(ballEl);
+        }
+
+        // 드래그 앤 드롭 공통 로직 (마우스 + 터치)
+        function attachDragEvents(element, onMoveCallback) {
+            let dragging = false;
+
+            const startDrag = (e) => {
+                if (currentTool !== 'move') return;
+                dragging = true;
+                element.style.transition = 'none';
+            };
+
+            const onDrag = (e) => {
+                if (!dragging) return;
+                e.preventDefault();
+
+                const rect = pitch.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                let pctX = ((clientX - rect.left) / rect.width) * 100;
+                let pctY = ((clientY - rect.top) / rect.height) * 100;
+
+                // 경기장 밖으로 나가지 않도록 제한
+                pctX = Math.max(2, Math.min(98, pctX));
+                pctY = Math.max(2, Math.min(98, pctY));
+
+                element.style.left = `${pctX}%`;
+                element.style.top = `${pctY}%`;
+                onMoveCallback(pctX, pctY);
+            };
+
+            const endDrag = () => {
+                if (!dragging) return;
+                dragging = false;
+                element.style.transition = '';
+            };
+
+            element.addEventListener('mousedown', startDrag);
+            window.addEventListener('mousemove', onDrag);
+            window.addEventListener('mouseup', endDrag);
+
+            element.addEventListener('touchstart', startDrag, { passive: false });
+            window.addEventListener('touchmove', onDrag, { passive: false });
+            window.addEventListener('touchend', endDrag);
+        }
+
+        // --- 전술 드로잉 캔버스 로직 ---
+        function resizeCanvas() {
+            const rect = pitch.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+            redrawAllStrokes();
+        }
+
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.classList.remove('active', 'bg-emerald-600', 'text-white');
+                btn.classList.add('bg-slate-800', 'text-slate-300');
+            });
+            const activeBtn = document.getElementById(`tool-${tool}`);
+            activeBtn.classList.add('active', 'bg-emerald-600', 'text-white');
+            activeBtn.classList.remove('bg-slate-800', 'text-slate-300');
+
+            const statusMap = {
+                'move': '현재 모드: 선수 이동',
+                'pen': '현재 모드: 자유선 그리기',
+                'arrow': '현재 모드: 이동 화살표 그리기',
+                'dashed': '현재 모드: 패스 점선 그리기'
+            };
+            document.getElementById('statusIndicator').textContent = statusMap[tool];
+
+            if (tool === 'move') {
+                canvas.classList.remove('active-draw');
+            } else {
+                canvas.classList.add('active-draw');
+            }
+        }
+
+        function setPenColor(color) {
+            penColor = color;
+            document.querySelectorAll('.color-btn').forEach(btn => {
+                if (btn.dataset.color === color) {
+                    btn.classList.add('border-emerald-400', 'scale-110');
+                    btn.classList.remove('border-transparent');
+                } else {
+                    btn.classList.remove('border-emerald-400', 'scale-110');
+                    btn.classList.add('border-transparent');
+                }
+            });
+            if (currentTool === 'move') setTool('arrow');
+        }
+
+        function getCanvasCoords(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: (clientX - rect.left) / rect.width,
+                y: (clientY - rect.top) / rect.height
+            };
+        }
+
+        canvas.addEventListener('mousedown', startDraw);
+        canvas.addEventListener('mousemove', moveDraw);
+        canvas.addEventListener('mouseup', endDraw);
+        canvas.addEventListener('touchstart', startDraw, { passive: false });
+        canvas.addEventListener('touchmove', moveDraw, { passive: false });
+        canvas.addEventListener('touchend', endDraw);
+
+        function startDraw(e) {
+            if (currentTool === 'move') return;
+            e.preventDefault();
+            isDrawing = true;
+            const pos = getCanvasCoords(e);
+            startX = pos.x;
+            startY = pos.y;
+            currentPath = [{ x: pos.x, y: pos.y }];
+        }
+
+        function moveDraw(e) {
+            if (!isDrawing) return;
+            e.preventDefault();
+            const pos = getCanvasCoords(e);
+
+            if (currentTool === 'pen') {
+                currentPath.push({ x: pos.x, y: pos.y });
+                redrawAllStrokes();
+                drawStroke({ type: 'pen', color: penColor, points: currentPath });
+            } else {
+                redrawAllStrokes();
+                drawStroke({
+                    type: currentTool,
+                    color: penColor,
+                    startX, startY,
+                    endX: pos.x, endY: pos.y
+                });
+            }
+        }
+
+        function endDraw(e) {
+            if (!isDrawing) return;
+            isDrawing = false;
+            if (currentTool === 'pen') {
+                if (currentPath.length > 1) {
+                    drawHistory.push({ type: 'pen', color: penColor, points: currentPath });
+                }
+            } else {
+                const lastPoint = currentPath[currentPath.length - 1];
+                // mouseup에서는 마지막 좌표를 다시 계산
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+                const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+                const endX = (clientX - rect.left) / rect.width;
+                const endY = (clientY - rect.top) / rect.height;
+
+                if (Math.hypot(endX - startX, endY - startY) > 0.01) {
+                    drawHistory.push({
+                        type: currentTool,
+                        color: penColor,
+                        startX, startY, endX, endY
+                    });
+                }
+            }
+            redrawAllStrokes();
+        }
+
+        function drawStroke(stroke) {
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.save();
+            ctx.strokeStyle = stroke.color;
+            ctx.fillStyle = stroke.color;
+            ctx.lineWidth = 3.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            if (stroke.type === 'pen') {
+                ctx.beginPath();
+                stroke.points.forEach((pt, idx) => {
+                    if (idx === 0) ctx.moveTo(pt.x * w, pt.y * h);
+                    else ctx.lineTo(pt.x * w, pt.y * h);
+                });
+                ctx.stroke();
+            } else if (stroke.type === 'arrow' || stroke.type === 'dashed') {
+                const x1 = stroke.startX * w;
+                const y1 = stroke.startY * h;
+                const x2 = stroke.endX * w;
+                const y2 = stroke.endY * h;
+
+                if (stroke.type === 'dashed') {
+                    ctx.setLineDash([8, 8]);
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+
+                // 화살표 머리 그리기
+                ctx.setLineDash([]);
+                const angle = Math.atan2(y2 - y1, x2 - x1);
+                const headLen = 13;
+                ctx.beginPath();
+                ctx.moveTo(x2, y2);
+                ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function redrawAllStrokes() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawHistory.forEach(stroke => drawStroke(stroke));
+        }
+
+        function undoDraw() {
+            if (drawHistory.length > 0) {
+                drawHistory.pop();
+                redrawAllStrokes();
+                showToast('마지막 선을 취소했습니다.');
+            }
+        }
+
+        function clearCanvas() {
+            drawHistory = [];
+            redrawAllStrokes();
+            showToast('모든 전술 선을 지웠습니다.');
+        }
+
+        // --- 포메이션 및 옵션 제어 ---
+        function applyFormation(team, formationName) {
+            const preset = formations[formationName];
+            if (!preset) return;
+
+            const teamPlayers = players.filter(p => p.team === team);
+            preset.forEach((pos, idx) => {
+                if (teamPlayers[idx]) {
+                    teamPlayers[idx].name = pos.role;
+                    if (team === 'home') {
+                        teamPlayers[idx].x = pos.x;
+                        teamPlayers[idx].y = pos.y;
+                    } else {
+                        teamPlayers[idx].x = 100 - pos.x;
+                        teamPlayers[idx].y = 100 - pos.y;
+                    }
+                }
+            });
+
+            renderEntities();
+            showToast(`${team === 'home' ? '홈팀' : '원정팀'} ${formationName} 포메이션 적용`);
+        }
+
+        function toggleAwayTeam() {
+            showAway = document.getElementById('toggleAway').checked;
+            document.getElementById('awayFormations').style.opacity = showAway ? '1' : '0.4';
+            document.getElementById('awayFormations').style.pointerEvents = showAway ? 'auto' : 'none';
+            renderEntities();
+        }
+
+        function toggleNames() {
+            showNames = !showNames;
+            const btn = document.getElementById('btnToggleNames');
+            btn.innerHTML = showNames
+                ? '<i class="fa-solid fa-tag mr-1 text-emerald-400"></i>이름 숨기기'
+                : '<i class="fa-solid fa-tag mr-1 text-slate-400"></i>이름 표시';
+            renderEntities();
+        }
+
+        function centerBall() {
+            ball = { x: 50, y: 50 };
+            renderEntities();
+            showToast('공을 센터 서클로 이동했습니다.');
+        }
+
+        function resetAll() {
+            initPlayersData();
+            ball = { x: 50, y: 50 };
+            drawHistory = [];
+            redrawAllStrokes();
+            renderEntities();
+            setTool('move');
+            showToast('전술판이 초기화되었습니다.');
+        }
+
+        // --- 선수 수정 모달 ---
+        function openEditModal(player) {
+            editingPlayerId = player.id;
+            document.getElementById('editNumber').value = player.number;
+            document.getElementById('editName').value = player.name;
+            const modal = document.getElementById('editModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('editName').focus();
+        }
+
+        function closeEditModal() {
+            editingPlayerId = null;
+            const modal = document.getElementById('editModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function savePlayerEdit() {
+            if (!editingPlayerId) return;
+            const player = players.find(p => p.id === editingPlayerId);
+            if (player) {
+                const numVal = document.getElementById('editNumber').value.trim();
+                const nameVal = document.getElementById('editName').value.trim();
+                if (numVal) player.number = numVal;
+                player.name = nameVal || player.name;
+                renderEntities();
+                showToast('선수 정보가 수정되었습니다.');
+            }
+            closeEditModal();
+        }
+
+        // 엔터키로 모달 저장
+        document.getElementById('editModal').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') savePlayerEdit();
+            if (e.key === 'Escape') closeEditModal();
+        });
+
+        // --- 전술판 이미지(PNG) 저장 기능 (Canvas 합성) ---
+        function saveAsImage() {
+            const exportCanvas = document.createElement('canvas');
+            const rect = pitch.getBoundingClientRect();
+            const scale = 2; // 고해상도 출력
+            exportCanvas.width = rect.width * scale;
+            exportCanvas.height = rect.height * scale;
+            const eCtx = exportCanvas.getContext('2d');
+            eCtx.scale(scale, scale);
+
+            const w = rect.width;
+            const h = rect.height;
+
+            // 1. 잔디 배경 그리기
+            const stripes = 10;
+            for (let i = 0; i < stripes; i++) {
+                eCtx.fillStyle = i % 2 === 0 ? '#15803d' : '#166534';
+                if (!isPortrait) {
+                    eCtx.fillRect((w / stripes) * i, 0, w / stripes, h);
+                } else {
+                    eCtx.fillRect(0, (h / stripes) * i, w, h / stripes);
+                }
+            }
+
+            // 2. SVG 경기장 라인을 이미지로 변환하여 그리기
+            const svgEl = document.getElementById('pitchLines');
+            const svgData = new XMLSerializer().serializeToString(svgEl);
+            const img = new Image();
+            const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(svgBlob);
+
+            img.onload = function () {
+                eCtx.drawImage(img, 0, 0, w, h);
+                URL.revokeObjectURL(url);
+
+                // 3. 전술 드로잉 캔버스 합성
+                eCtx.drawImage(canvas, 0, 0, w, h);
+
+                // 4. 선수 토큰 그리기
+                players.forEach(p => {
+                    if (p.team === 'away' && !showAway) return;
+                    const pos = toScreenCoords(p.x, p.y);
+                    const px = (pos.left / 100) * w;
+                    const py = (pos.top / 100) * h;
+                    const radius = w < 500 ? 15 : 19;
+
+                    const isGK = p.number === 'GK' || p.name === 'GK';
+                    let fill = p.team === 'home' ? (isGK ? '#f59e0b' : '#e11d48') : (isGK ? '#34d399' : '#0284c7');
+                    let textCol = isGK ? '#020617' : '#ffffff';
+
+                    eCtx.beginPath();
+                    eCtx.arc(px, py, radius, 0, Math.PI * 2);
+                    eCtx.fillStyle = fill;
+                    eCtx.fill();
+                    eCtx.lineWidth = 2;
+                    eCtx.strokeStyle = '#ffffff';
+                    eCtx.stroke();
+
+                    eCtx.fillStyle = textCol;
+                    eCtx.font = 'bold 12px "Noto Sans KR", sans-serif';
+                    eCtx.textAlign = 'center';
+                    eCtx.textBaseline = 'middle';
+                    eCtx.fillText(p.number, px, py);
+
+                    if (showNames && p.name) {
+                        eCtx.font = 'bold 11px "Noto Sans KR", sans-serif';
+                        const textWidth = eCtx.measureText(p.name).width + 10;
+                        eCtx.fillStyle = 'rgba(2, 6, 23, 0.8)';
+                        eCtx.fillRect(px - textWidth / 2, py + radius + 3, textWidth, 16);
+                        eCtx.fillStyle = '#ffffff';
+                        eCtx.fillText(p.name, px, py + radius + 11);
+                    }
+                });
+
+                // 5. 축구공 그리기
+                const bPos = toScreenCoords(ball.x, ball.y);
+                const bx = (bPos.left / 100) * w;
+                const by = (bPos.top / 100) * h;
+                eCtx.beginPath();
+                eCtx.arc(bx, by, 10, 0, Math.PI * 2);
+                eCtx.fillStyle = '#ffffff';
+                eCtx.fill();
+                eCtx.lineWidth = 2;
+                eCtx.strokeStyle = '#0f172a';
+                eCtx.stroke();
+
+                // 다운로드 트리거
+                const link = document.createElement('a');
+                link.download = `8v8_tactics_${new Date().toISOString().slice(0,10)}.png`;
+                link.href = exportCanvas.toDataURL('image/png');
+                link.click();
+                showToast('전술판 이미지가 저장되었습니다!');
+            };
+            img.src = url;
+        }
+
+        // 토스트 알림
+        let toastTimeout;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        // 반응형 리사이즈 처리
+        window.addEventListener('resize', () => {
+            const prevPortrait = isPortrait;
+            renderPitchLines();
+            resizeCanvas();
+            if (prevPortrait !== isPortrait) {
+                renderEntities();
+            }
+        });
+
+        // 초기화 실행
+        window.onload = () => {
+            initPlayersData();
+            renderPitchLines();
+            resizeCanvas();
+            renderEntities();
+        };
+    </script>
+</body>
+</html>
